@@ -108,7 +108,11 @@ footer{color:var(--text-muted);font-size:12px;margin-top:30px}
 @media (max-width:900px){.layout{grid-template-columns:1fr}nav.side{display:none}.grid{grid-template-columns:1fr}}
 
 body{background:transparent}.viz-root{min-height:0;background:transparent;padding:2px 2px 30px}
-.card{border-radius:10px}
+.card{border-radius:12px;background:#fff;border-color:#e5e7eb}
+.card h3{color:#1f2937}
+.tools{justify-content:flex-end}
+.tools span{margin-right:auto}
+.tools button{border-color:#e5e7eb;border-radius:999px;padding:2px 10px}
 </style></head>
 <body><div class="viz-root" id="root"><div id="host"></div></div>
 <script>
@@ -498,7 +502,7 @@ function buildOne(){
   el("div",{class:"chart"},c);
   el("div",{class:"tip",role:"status"},c);
   const tools = el("div",{class:"tools"},c);
-  el("span",{style:"font-size:12px;color:var(--text-muted)"},tools,"Point at a color for details · click legend to hide, double-click to isolate");
+  if (!DATA.compact) el("span",{style:"font-size:12px;color:var(--text-muted)"},tools,"Point at a color for details · click legend to hide, double-click to isolate");
   const tbtn = el("button",{type:"button"},tools,"Show table");
   tbtn.addEventListener("click",()=>{ state.table[spec.id] = !state.table[spec.id];
     c.querySelector(".tablewrap").classList.toggle("open", state.table[spec.id]);

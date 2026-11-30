@@ -3,10 +3,10 @@
 Run:  streamlit run app.py
 Needs an OpenRouter API key for written answers: OPENROUTER_API_KEY in a .env file next to
 this script (never committed: .env is in .gitignore), in .streamlit/secrets.toml, or pasted
-under Developer options. Without a key the app runs in offline mode and shows the closest
-chart for each question.
+under Settings in the sidebar. Without a key the app runs in offline mode and shows the
+closest chart for each question.
 
-Tabs: Ask (chatbot) · Explore charts (all charts by question) · About the data.
+Pages (sidebar): Chat (home) · Charts (all charts by question) · About the data.
 """
 from __future__ import annotations
 
@@ -27,13 +27,11 @@ HERE = Path(__file__).parent
 DATA_DIR = HERE / "data"
 FEEDBACK_FILE = HERE / "feedback.csv"     # local only (gitignored); on Streamlit Cloud see the app logs
 
-EXAMPLES = [
+SUGGESTIONS = [
     "How did dismissals of domestic violence charges change from 2017 to 2025?",
     "Which district court has the highest share of cases with a dismissal?",
     "What are the most common crime types countywide?",
-    "How have DV and sexual assault case numbers changed since 2017?",
     "What kinds of crimes most often end in a nolle prosequi in Superior Court?",
-    "What is the race breakdown of victims?",
 ]
 
 # Plain-language labels for the headline numbers (hover shows the exact definition).
@@ -44,86 +42,9 @@ KPI_LABELS = {
     "Cases with any nolle prosequi": "Cases with a nolle prosequi",
 }
 DATA_RANGE = "2017–2025"
-INTRO = ("Ask about case volume, outcomes, dismissals, nolle prosequi and courts in Norfolk County, "
-         "for charges received 2017–2025. Answers use only the summary numbers from the DA's data, "
-         "and each one comes with its chart.")
-NOTICE = ("Prototype: answers are written by an AI model from the data's summary tables. "
-          "Check important numbers against the chart shown with each answer.")
 
-st.set_page_config(page_title="Norfolk County Prosecution Data Explorer", page_icon="⚖️", layout="wide")
-
-# Styling on top of the theme in .streamlit/config.toml (same colors as the dashboard charts).
-# Hides Streamlit's own menu, toolbar, top stripe and footer so the page reads as one product.
-st.markdown("""
-<style>
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
-:root {--navy: #1b365d; --accent: #1f4e8c; --ink: #1f2937; --muted: #5b6472;
-       --line: #e2e6ec; --card: #ffffff; --page: #f5f7fa;}
-.stApp {background: var(--page);}
-.stApp p, .stApp li, .stApp label, .stApp h1, .stApp h2, .stApp h3, .stApp h4, .stApp h5,
-.stApp button, .stApp input, .stApp textarea, .app-header {font-family: 'Inter', system-ui, sans-serif;}
-.stApp p, .stApp li {font-size: 1rem; line-height: 1.6; color: var(--ink);}
-[data-testid="stToolbar"], [data-testid="stDecoration"], [data-testid="stStatusWidget"],
-#MainMenu, footer {visibility: hidden; height: 0;}
-header[data-testid="stHeader"] {background: transparent;}
-[data-testid="stMain"] .block-container, [data-testid="stMainBlockContainer"] {max-width: 1120px; padding-top: 1.25rem;}
-[data-testid="stSidebar"] {background: #eef1f5; border-right: 1px solid var(--line);}
-.app-header {display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
-             padding: 20px 28px; margin-bottom: 0.5rem; background: var(--navy); border-radius: 14px;}
-.app-header .name {font-size: 1.6rem; font-weight: 700; color: #ffffff; letter-spacing: -0.015em;}
-.app-header .sub {font-size: 0.95rem; color: #c9d6ea; margin-top: 4px;}
-.app-header .badge {display: inline-block; margin-left: 12px; padding: 3px 10px; border-radius: 999px;
-                    font-size: 0.72rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase;
-                    vertical-align: middle; color: var(--navy); background: #dbe6f5;}
-.app-header .range {text-align: right; font-size: 0.85rem; color: #c9d6ea; line-height: 1.4;}
-.app-header .range b {display: block; font-size: 1.35rem; font-weight: 700; color: #ffffff;}
-.stTabs [role="tablist"] {gap: 6px !important; border-bottom: 1px solid #e2e6ec;}
-.stTabs [role="tab"] {padding: 10px 18px !important; margin: 0 !important; border-radius: 10px 10px 0 0; transition: background .15s;}
-.stTabs [role="tab"] p {font-size: 1.02rem !important; font-weight: 500 !important; color: #6b7480 !important;}
-.stTabs [role="tab"]:hover {background: #eef2f8;}
-.stTabs [role="tab"]:hover p {color: #1f4e8c !important;}
-.stTabs [role="tab"][aria-selected="true"] {background: #ffffff;}
-.stTabs [role="tab"][aria-selected="true"] p {color: #1b365d !important; font-weight: 700 !important;}
-.stTabs .react-aria-SelectionIndicator, .stTabs [data-baseweb="tab-highlight"] {background: #1b365d !important; height: 3px !important;}
-[data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] * {font-size: 0.9rem; color: var(--muted) !important; opacity: 1 !important;}
-[data-testid="stMetric"] {background: var(--card); border: 1px solid var(--line); border-radius: 12px;
-                          padding: 14px 18px; min-height: 118px; display: flex; flex-direction: column;
-                          justify-content: space-between;}
-[data-testid="stMetricLabel"] p, [data-testid="stMetricLabel"] div {font-size: 0.85rem; font-weight: 600; color: var(--muted);
-                                 white-space: normal !important; overflow: visible !important; text-overflow: clip !important;}
-[data-testid="stMetricValue"], [data-testid="stMetricValue"] * {font-size: 1.9rem !important; font-weight: 700 !important;
-                                 color: var(--navy) !important; line-height: 1.2 !important;}
-.stButton button {width: 100%; min-height: 4.4rem; align-items: center; padding: 10px 16px; border-radius: 10px;
-                  justify-content: flex-start; text-align: left;
-                  border: 1px solid var(--line); background: var(--card); color: var(--ink);}
-.stButton button > div, .stButton button [data-testid="stMarkdownContainer"] {width: 100%; justify-content: flex-start;}
-.stButton button p {text-align: left; width: 100%; white-space: normal; font-size: 0.95rem; font-weight: 500;}
-.stButton button:hover {border-color: var(--accent); background: #f3f7fc;}
-.stButton button:hover p {color: var(--accent);}
-[data-testid="stChatInput"] {border-radius: 12px;}
-[data-testid="stChatInput"] textarea {font-size: 1rem;}
-[data-testid="stVerticalBlockBorderWrapper"], [class*="st-key-answer_card"] {background: var(--card);
-    border-color: var(--line) !important; border-radius: 12px;}
-[class*="st-key-answer_card"] {padding: 20px 24px;}
-[data-testid="stChatMessage"] {background: transparent;}
-.stApp [data-testid="stChatInput"], .stApp [data-testid="stChatInput"] > div {background: var(--card); border-color: var(--line);}
-.section-title {font-size: 1.25rem; font-weight: 700; color: var(--navy); margin: 0.5rem 0 0.25rem;}
-.section-label {font-size: 0.8rem; font-weight: 600; color: var(--muted); text-transform: uppercase;
-                letter-spacing: 0.04em; margin: 1.25rem 0 0.5rem;}
-.user-row {display: flex; justify-content: flex-end; margin: 10px 0 2px;}
-.user-bubble {max-width: 75%; background: #1b365d; color: #ffffff; padding: 10px 16px; line-height: 1.5;
-              border-radius: 16px 16px 4px 16px; font-weight: 500; font-family: 'Inter', system-ui, sans-serif;}
-[data-testid="stButtonGroup"] {gap: 8px !important; flex-wrap: wrap;}
-[data-testid="stButtonGroup"] button {border-radius: 999px !important; border: 1px solid #d5dbe3 !important;
-  background: #ffffff !important; padding: 6px 16px !important; min-height: 2.3rem !important; margin: 0 !important;
-  box-shadow: none !important; transition: all .15s;}
-[data-testid="stButtonGroup"] button p {font-size: 0.9rem !important; font-weight: 500 !important; color: #3c4654 !important; white-space: nowrap;}
-[data-testid="stButtonGroup"] button:hover {border-color: #1f4e8c !important; background: #f3f7fc !important;}
-[data-testid="stButtonGroup"] button:hover p {color: #1f4e8c !important;}
-[data-testid="stButtonGroup"] button[aria-checked="true"] {background: #1b365d !important; border-color: #1b365d !important;}
-[data-testid="stButtonGroup"] button[aria-checked="true"] p {color: #ffffff !important; font-weight: 600 !important;}
-</style>
-""", unsafe_allow_html=True)
+st.set_page_config(page_title="Norfolk Prosecution Data", page_icon="⚖️", layout="centered")
+st.html(f"<style>{(HERE / 'style.css').read_text(encoding='utf-8')}</style>")
 
 
 @st.cache_resource
@@ -156,32 +77,6 @@ def get_api_key() -> str | None:
     return os.environ.get("OPENROUTER_API_KEY")
 
 
-def wide_button(label, **kw):
-    """Full-width button on any Streamlit version (width= is newer, use_container_width= older)."""
-    try:
-        return st.button(label, width="stretch", **kw)
-    except TypeError:
-        return st.button(label, use_container_width=True, **kw)
-
-
-def show_figure(fig, key):
-    try:
-        st.plotly_chart(fig, width="stretch", key=key, config={"displaylogo": False})
-    except TypeError:  # older Streamlit
-        st.plotly_chart(fig, use_container_width=True, key=key, config={"displaylogo": False})
-
-
-def card(key: str | None = None):
-    """Bordered container on any Streamlit version (key gives it a CSS class: st-key-<key>)."""
-    try:
-        return st.container(border=True, key=key)
-    except TypeError:
-        try:
-            return st.container(border=True)
-        except TypeError:
-            return st.container()
-
-
 # ----------------------------------------------------------------------------- answer helpers
 FOLLOWUP_RE = re.compile(r"^\s*\**follow-?ups?:?\**\s*:?\s*(.+)$", re.IGNORECASE)
 
@@ -196,6 +91,18 @@ def split_followups(text: str) -> tuple[str, list[str]]:
             body = "\n".join(lines[:i] + lines[i + 1:]).rstrip()
             return body, [q for q in qs if len(q) > 3][:3]
     return text, []
+
+
+def visible_text(buf: str) -> str:
+    """The part of a still-streaming answer to show: never the 'Follow-ups:' line, even half-written."""
+    lines = buf.split("\n")
+    for i, line in enumerate(lines):
+        if FOLLOWUP_RE.match(line):
+            return "\n".join(lines[:i]).rstrip()
+    tail = lines[-1].strip().strip("*").strip().lower()
+    if tail and "follow-ups:".startswith(tail.replace("followup", "follow-up")):
+        buf = "\n".join(lines[:-1]).rstrip()
+    return buf + "**" if buf.count("**") % 2 else buf     # close bold that is still being written
 
 
 def source_line(store: core.Store, chart_id: str) -> str:
@@ -223,7 +130,24 @@ def source_line(store: core.Store, chart_id: str) -> str:
 
 
 def source_html(text: str) -> str:
-    return (f'<p style="font-size:0.8rem;color:#52514e;margin:-4px 0 6px 4px;">{text}</p>' if text else "")
+    return f'<p class="src">{_html.escape(text)}</p>' if text else ""
+
+
+def describe_lookup(store: core.Store, entry: dict) -> str | None:
+    """One readable line for a data lookup in the tool log: chart title · years."""
+    if entry.get("tool") != "get_chart_data":
+        return None
+    args = entry.get("input") or {}
+    try:
+        sp = store.spec(args.get("chart_id", ""))
+    except KeyError:
+        return None
+    line = f"<b>{_html.escape(sp['title'])}</b>"
+    if sp.get("isYear"):
+        lo = args.get("from_year") or sp["categories"][0]
+        hi = args.get("to_year") or sp["categories"][-1]
+        line += f" <span>· {lo}–{hi}</span>" if str(lo) != str(hi) else f" <span>· {lo}</span>"
+    return line
 
 
 def log_feedback(n: int):
@@ -247,15 +171,31 @@ def log_feedback(n: int):
         pass
 
 
-def draw_chart(store: core.Store, c: dict, key: str):
+def ask(question: str):
+    """Queue a question (suggestion chip or follow-up) for the next run of the chat page."""
+    st.session_state.pending = question
+
+
+def pick_followup(key: str):
+    q = st.session_state.get(key)
+    if q:
+        st.session_state.pending = q
+        st.session_state[key] = None
+
+
+def draw_chart(store: core.Store, c: dict, key: str, compact: bool = False):
     args = (store, c["chart_id"], c.get("from_year"), c.get("to_year"), c.get("series"))
     if st.session_state.get("chart_style", "Dashboard") == "Dashboard":
-        html, height = chart_html(*args)
-        components.html(html, height=max(260, height - 60), scrolling=True)   # trims empty space under the chart
+        html, height = chart_html(*args, compact=compact)   # built from our data file only, never model text
+        height = max(260, height - 60)                        # starting guess; the frame then resizes to fit
+        if hasattr(st, "iframe"):
+            st.iframe(html, height=height)
+        else:                                                 # Streamlit before st.iframe existed
+            components.html(html, height=height, scrolling=True)
     else:
         from charts import make_figure   # Plotly alternative (needs plotly)
         st.caption(store.spec(c["chart_id"])["title"])
-        show_figure(make_figure(*args), key=key)
+        st.plotly_chart(make_figure(*args), width="stretch", key=key, config={"displaylogo": False})
 
 
 def user_bubble(text: str):
@@ -264,48 +204,51 @@ def user_bubble(text: str):
                 unsafe_allow_html=True)
 
 
+AVATAR = ":material/balance:"
+
+
+def render_extras(msg: dict, n: int, store: core.Store, last: bool):
+    """Everything under an answer's text: charts, follow-up chips (latest answer only), feedback, Sources."""
+    for j, c in enumerate(msg.get("charts", [])):
+        try:
+            draw_chart(store, c, key=f"fig_{n}_{j}", compact=True)
+            st.html(source_html(source_line(store, c["chart_id"])))
+        except KeyError:
+            st.warning(f"Chart {c['chart_id']} is not in the data file.")
+
+    if msg.get("followups") and last:
+        st.html('<p class="next-label">Ask next</p>')
+        st.pills("Ask next", msg["followups"], key=f"fu_{n}", label_visibility="collapsed",
+                 on_change=pick_followup, args=(f"fu_{n}",))
+
+    lookups = [d for d in (describe_lookup(store, t) for t in msg.get("tool_log", [])) if d]
+    with st.container(horizontal=True, key=f"actions_{n}", vertical_alignment="center"):
+        st.feedback("thumbs", key=f"fb_{n}", on_change=log_feedback, args=(n,))
+        if lookups:
+            with st.popover("Sources", icon=":material/database:"):
+                st.caption("Numbers in this answer were read from:")
+                st.html("".join(f'<p class="src-item">{x}</p>' for x in dict.fromkeys(lookups)))
+                st.caption("Summary tables behind the dashboard charts; no individual records.")
+
+
 def render_message(msg: dict, n: int, store: core.Store, last: bool):
     if msg["role"] == "user":
         user_bubble(msg["content"])
         return
-    with st.chat_message("assistant", avatar=":material/balance:"):
-        with card(key=f"answer_card_{n}"):
-            st.markdown(msg["content"])
-            for j, c in enumerate(msg.get("charts", [])):
-                try:
-                    draw_chart(store, c, key=f"fig_{n}_{j}")
-                    st.markdown(source_html(source_line(store, c["chart_id"])), unsafe_allow_html=True)
-                except KeyError:
-                    st.warning(f"Chart {c['chart_id']} is not in the data file.")
-
-            if msg.get("followups") and last:
-                st.markdown('<p class="section-label">Ask next</p>', unsafe_allow_html=True)
-                cols = st.columns(len(msg["followups"]))
-                for k, (col, q) in enumerate(zip(cols, msg["followups"])):
-                    with col:
-                        if wide_button(q, key=f"fu_{n}_{k}"):
-                            st.session_state.pending = q
-
-            left, right = st.columns([4, 1])
-            with left:
-                if msg.get("tool_log"):
-                    with st.expander("How this answer was found"):
-                        for t in msg["tool_log"]:
-                            st.markdown(f"- `{t['tool']}` {t['input']}")
-                        st.caption("The assistant only reads the summary numbers behind the dashboard charts.")
-            with right:
-                if not msg.get("browse") and hasattr(st, "feedback"):
-                    st.feedback("thumbs", key=f"fb_{n}", on_change=log_feedback, args=(n,))
+    with st.chat_message("assistant", avatar=AVATAR):
+        st.markdown(msg["content"])
+        render_extras(msg, n, store, last)
 
 
-def answer(prompt: str, store: core.Store, model: str) -> dict:
-    history = [{"role": m["role"], "content": m["content"]}
-               for m in st.session_state.messages[:-1] if not m.get("browse")]
+def answer(prompt: str, store: core.Store, model: str, on_step=None, on_text=None) -> dict:
+    history = [{"role": m["role"], "content": m["content"]} for m in st.session_state.messages[:-1]]
     key = get_api_key()
     if key:
         try:
-            ans = core.ask_openrouter(key, store, history, prompt, model=model)
-        except Exception as e:  # auth, rate limit, network
+            ans = core.ask_openrouter(key, store, history, prompt, model=model,
+                                      on_step=on_step, on_text=on_text)
+            failed = False
+        except Exception as e:  # auth, rate limit, network, stream error
             msg = str(e)
             hint = ("Check the API key." if " 401" in msg or " 403" in msg
                     else "Out of credits: add credits on openrouter.ai." if " 402" in msg
@@ -313,125 +256,127 @@ def answer(prompt: str, store: core.Store, model: str) -> dict:
             ans = core.Answer(f"Couldn't reach the model ({type(e).__name__}). {hint} "
                               "Showing the closest chart instead.",
                               core.offline_answer(store, prompt).charts, [], True)
+            failed = True
     else:
-        ans = core.offline_answer(store, prompt)
+        ans, failed = core.offline_answer(store, prompt), False
     body, followups = split_followups(ans.text)
     return {"role": "assistant", "content": body, "charts": ans.charts,
-            "tool_log": ans.tool_log, "followups": followups}
+            "tool_log": ans.tool_log, "followups": followups, "error": failed}
 
 
-# ----------------------------------------------------------------------------- page
+# ----------------------------------------------------------------------------- pages
 store = load_store()
 st.session_state.setdefault("messages", [])
+st.session_state.setdefault("chart_style", "Dashboard")
+st.session_state.setdefault("model", core.MODELS[0])
 
-with st.sidebar:
-    st.markdown("**Norfolk County Prosecution Data Explorer**")
-    st.caption("Norfolk DA public-records extract, charges received 2017–2025.")
-    if wide_button("Clear chat"):
-        st.session_state.messages = []
-        st.rerun()
-    key = get_api_key()
-    if not key:
-        st.info("Written answers are off: showing the closest chart for each question.")
-    with st.expander("Developer options"):
-        if key:
-            st.success("Written answers are on (OpenRouter).")
+
+def answer_live(prompt: str, n: int) -> dict:
+    """Ask the model and show its answer as it is written: a status line that follows each data
+    lookup, then the text streaming in, then the chart, follow-ups and Sources once it's done."""
+    with st.chat_message("assistant", avatar=AVATAR):
+        status = st.status("Looking up the numbers…")
+        box = st.empty()
+        buf = []
+
+        def on_step(name, args):
+            if name == "get_chart_data":
+                try:
+                    status.update(label=f"Reading: {store.spec(args.get('chart_id', ''))['title']}")
+                except KeyError:
+                    pass
+            elif name == "show_chart":
+                status.update(label="Preparing the chart…")
+
+        def on_text(piece):
+            if not buf:
+                status.update(label="Writing the answer…")
+            buf.append(piece)
+            box.markdown(visible_text("".join(buf)) + " ▌")
+
+        bot = answer(prompt, store, st.session_state.model, on_step=on_step, on_text=on_text)
+        k = sum(t["tool"] == "get_chart_data" for t in bot["tool_log"])
+        if bot.get("error"):
+            status.update(label="Couldn't reach the model", state="error")
         else:
-            entered = st.text_input("OpenRouter API key", type="password",
-                                    help="Kept only for this browser session. Or put OPENROUTER_API_KEY in .env.")
-            if entered:
-                st.session_state.api_key = entered.strip()
-                st.rerun()
-        model = st.selectbox("Model", core.MODELS, index=0, help="Low-cost models only during development.")
-        st.radio("Chart style", ["Dashboard", "Plotly"], key="chart_style", horizontal=True,
-                 help="Dashboard: same interactive charts as norfolk_dashboard.html. Plotly: standard Plotly charts.")
+            status.update(label=f"Checked {k} data table{'s' if k != 1 else ''}" if k else "Done",
+                          state="complete")
+        box.markdown(bot["content"])
+        render_extras(bot, n, store, last=True)
+    return bot
 
-st.markdown(f"""
-<div class="app-header">
-  <div>
-        <div class="name">Norfolk County Prosecution Data Explorer</div>
-  </div>
-  <div class="range"><b>{DATA_RANGE}</b>charges received</div>
-</div>
-""", unsafe_allow_html=True)
 
-tab_ask, tab_explore, tab_about = st.tabs(["Ask", "Explore charts", "About the data"])
-
-# ----------------------------------------------------------------------------- Ask
-with tab_ask:
-    msgs = st.session_state.messages
-    if not msgs:
-        st.markdown(INTRO)
-        st.caption(NOTICE)
-        kpis = [k for k in store.data.get("kpis", []) if k["label"] in KPI_LABELS][:4]
-        if kpis:
-            cols = st.columns(len(kpis))
-            for c, k in zip(cols, kpis):
-                c.metric(KPI_LABELS[k["label"]], k["value"], help=k["label"])
-        st.markdown('<p class="section-label">Try one of these</p>', unsafe_allow_html=True)
-        cols = st.columns(2)
-        for i, q in enumerate(EXAMPLES):
-            with cols[i % 2]:
-                if wide_button(q, key=f"start_{i}"):
-                    st.session_state.pending = q
-    else:
-        last_bot = max((i for i, m in enumerate(msgs) if m["role"] == "assistant"), default=-1)
-        for n, m in enumerate(msgs):
-            render_message(m, n, store, last=(n == last_bot))
-
-    try:   # inside the tab on current Streamlit; older versions only allow it at the page bottom
-        typed = st.chat_input("Ask a question about the Norfolk data…")
-        input_in_tab = True
-    except Exception:
-        typed, input_in_tab = None, False
+def chat_page():
+    typed = st.chat_input("Ask a question about Norfolk prosecution data…")
     prompt = typed or st.session_state.pop("pending", None)
-    if prompt:
-        st.session_state.messages.append({"role": "user", "content": prompt})
-        user_bubble(prompt)
-        with st.spinner("Looking up the numbers…"):
-            bot = answer(prompt, store, model)
-        st.session_state.messages.append(bot)
-        st.rerun()
+    msgs = st.session_state.messages
 
-# ----------------------------------------------------------------------------- Explore charts
-with tab_explore:
-    st.markdown("Every chart behind the chatbot, grouped by question. Point at a color for details; "
-                "click the legend to hide a series; switch Percent / Count at the top right of each chart.")
+    if not msgs and not prompt:
+        st.html('<div class="hero"><div class="mark">⚖</div>'
+                '<h1>Ask about Norfolk County prosecution data</h1>'
+                f'<p>Outcomes, dismissals, nolle prosequi, courts and crime types for charges received '
+                f'{DATA_RANGE}. Every answer comes with its chart.</p></div>')
+        cols = st.columns(2)
+        for i, q in enumerate(SUGGESTIONS):
+            with cols[i % 2]:
+                st.button(q, key=f"sugg_{i}", on_click=ask, args=(q,), width="stretch")
+        if not get_api_key():
+            st.html('<p class="hero-foot">Offline mode: you\'ll get the closest chart instead of a written '
+                    'answer. Add an OpenRouter key under Settings for written answers.</p>')
+        return
+
+    last_bot = -1 if prompt else max((i for i, m in enumerate(msgs) if m["role"] == "assistant"), default=-1)
+    for n, m in enumerate(msgs):
+        render_message(m, n, store, last=(n == last_bot))
+
+    if prompt:
+        msgs.append({"role": "user", "content": prompt})
+        user_bubble(prompt)
+        if get_api_key():
+            bot = answer_live(prompt, len(msgs))
+        else:                      # offline answers are instant: no progress or streaming needed
+            bot = answer(prompt, store, st.session_state.model)
+            render_message(bot, len(msgs), store, last=True)
+        msgs.append(bot)
+
+
+def charts_page():
+    st.html('<div class="page-title">Charts</div>'
+            '<p class="page-sub">Every chart behind the chatbot, grouped by question. Point at a color for '
+            'details, click the legend to hide a series, and switch Percent / Count on each chart.</p>')
     sections = {s["q"]: s for s in store.data["sections"]}
     qs = sorted({sp["q"] for sp in store.data["specs"]}, key=lambda q: int(q) if str(q).isdigit() else 99)
-    labels = {q: (f"Q{q} · {sections[q]['short']}" if q in sections else f"Q{q}") for q in qs}
-    if hasattr(st, "segmented_control"):      # pill buttons on current Streamlit
-        pick = st.segmented_control("Question", qs, format_func=lambda q: labels[q], default=qs[0],
-                                    label_visibility="collapsed") or qs[0]
-    else:
-        pick = st.radio("Question", qs, format_func=lambda q: labels[q], horizontal=True,
-                        label_visibility="collapsed")
+    labels = {q: (sections[q]["short"] if q in sections else f"Q{q}") for q in qs}
+    pick = st.segmented_control("Question", qs, format_func=lambda q: labels[q], default=qs[0],
+                                label_visibility="collapsed") or qs[0]
     if pick in sections:
         s = sections[pick]
-        st.markdown(f'<p class="section-title">{s["title"]}</p>', unsafe_allow_html=True)
+        st.html(f'<p class="section-title">{_html.escape(s["title"])}</p>')
         st.caption(f"{s.get('status', '')} · {s.get('summary', '')}")
-    specs = [sp for sp in store.data["specs"] if sp["q"] == pick]
-    for sp in specs:
+    for sp in [sp for sp in store.data["specs"] if sp["q"] == pick]:
         draw_chart(store, {"chart_id": sp["id"]}, key=f"explore_{sp['id']}")
-        st.markdown(source_html(source_line(store, sp["id"])), unsafe_allow_html=True)
+        st.html(source_html(source_line(store, sp["id"])))
 
-# ----------------------------------------------------------------------------- About
-with tab_about:
-    st.markdown('<p class="section-label">Source</p>', unsafe_allow_html=True)
-    st.markdown("Norfolk County District Attorney's Office public-records extract of charges received "
-                f"{DATA_RANGE} (file `NFK-Data-final-2017-2025_redacted.csv`). The chatbot and charts use "
-                "only summary tables built from this file; no individual records are shown.")
 
-    st.markdown('<p class="section-label">Headline numbers</p>', unsafe_allow_html=True)
-    for k in store.data.get("kpis", []):
-        if k["label"] in KPI_LABELS:
-            st.markdown(f"- **{KPI_LABELS[k['label']]}: {k['value']}**: {k['label']}.")
+def about_page():
+    st.html('<div class="page-title">About the data</div>'
+            f'<p class="page-sub">Norfolk County District Attorney\'s Office public-records extract of charges '
+            f'received {DATA_RANGE}.</p>')
+    kpis = [k for k in store.data.get("kpis", []) if k["label"] in KPI_LABELS]
+    if kpis:
+        cols = st.columns(len(kpis))
+        for c, k in zip(cols, kpis):
+            c.metric(KPI_LABELS[k["label"]], k["value"], help=k["label"])
 
-    st.markdown('<p class="section-label">What each question covers</p>', unsafe_allow_html=True)
+    st.html('<p class="section-label">Source</p>')
+    st.markdown("File `NFK-Data-final-2017-2025_redacted.csv`. The chatbot and charts use only summary "
+                "tables built from this file; no individual records are shown.")
+
+    st.html('<p class="section-label">What each question covers</p>')
     for s in store.data["sections"]:
-        st.markdown(f"**Q{s['q']} · {s['short']}** ({s.get('status', '')})  \n{s.get('summary', '')}")
+        st.markdown(f"**{s['short']}** · {s.get('status', '')}  \n{s.get('summary', '')}")
 
-    st.markdown('<p class="section-label">What the data can’t answer</p>', unsafe_allow_html=True)
+    st.html('<p class="section-label">What the data can’t answer</p>')
     st.markdown(
         "- Victim characteristics (the extract has no victim records)\n"
         "- Results by town (police agencies can't be mapped to the town where an incident happened)\n"
@@ -439,7 +384,7 @@ with tab_about:
         "- Sentencing, defendant race or sex, and per-capita rates (not part of these questions yet)\n"
         "- Anything about a specific person, case or docket")
 
-    st.markdown('<p class="section-label">Method</p>', unsafe_allow_html=True)
+    st.html('<p class="section-label">Method</p>')
     st.markdown(
         "- Counts are charge rows or cases as labeled on each chart; every percentage shows its denominator.\n"
         "- Missing values are kept separate from explicit \"unknown\" codes.\n"
@@ -449,8 +394,41 @@ with tab_about:
     if store.data.get("footer"):
         st.caption(store.data["footer"])
 
-if not input_in_tab:
-    late = st.chat_input("Ask a question about the Norfolk data…")
-    if late:
-        st.session_state.pending = late
-        st.rerun()
+
+def new_chat():
+    st.session_state.messages = []
+    for k in [k for k in st.session_state if str(k).startswith(("fb_", "fu_"))]:
+        del st.session_state[k]
+
+
+pages = [st.Page(chat_page, title="Chat", icon=":material/chat_bubble:", default=True),
+         st.Page(charts_page, title="Charts", icon=":material/bar_chart:"),
+         st.Page(about_page, title="About the data", icon=":material/info:")]
+pg = st.navigation(pages, position="hidden")
+
+with st.sidebar:
+    st.html('<div class="brand"><div class="mark">⚖</div><div>'
+            '<div class="name">Norfolk Prosecution Data</div>'
+            f'<div class="tag">DA records · {DATA_RANGE} · prototype</div></div></div>')
+    if st.button("New chat", icon=":material/edit_square:", type="primary", width="stretch", on_click=new_chat):
+        st.switch_page(pages[0])
+    st.html('<p class="side-label">Browse</p>')
+    for p in pages:
+        st.page_link(p)
+
+    st.html('<p class="side-label">Settings</p>')
+    key = get_api_key()
+    with st.expander("Model and display", icon=":material/tune:"):
+        if not key:
+            entered = st.text_input("OpenRouter API key", type="password",
+                                    help="Kept only for this browser session. Or put OPENROUTER_API_KEY in .env.")
+            if entered:
+                st.session_state.api_key = entered.strip()
+                st.rerun()
+        st.selectbox("Model", core.MODELS, key="model", help="Low-cost models only during development.")
+        st.radio("Chart style", ["Dashboard", "Plotly"], key="chart_style", horizontal=True,
+                 help="Dashboard: same interactive charts as norfolk_dashboard.html. Plotly: standard Plotly charts.")
+    st.html(f'<p class="side-note"><span class="dot" style="background:{"#14a38b" if key else "#d4a017"}"></span>'
+            + ("Written answers on" if key else "Offline: showing charts only") + "</p>")
+
+pg.run()

@@ -318,9 +318,59 @@ def _text_of(content) -> str:
     return content or ""
 
 
+def _read_stream(resp, on_text, prefix: str = "") -> dict:
+    """Read one streamed OpenRouter reply (server-sent events) into a normal message dict.
+
+    Text pieces go to on_text as they arrive; prefix is sent once before the first piece.
+    Tool calls arrive in fragments (name first, then the arguments JSON in pieces), keyed by index."""
+    import json as _json
+    text, calls = [], {}
+    for line in resp.iter_lines(decode_unicode=True):
+        if not line or line.startswith(":"):           # keep-alive comments such as ": OPENROUTER PROCESSING"
+            continue
+        if not line.startswith("data:"):
+            continue
+        data = line[5:].strip()
+        if data == "[DONE]":
+            break
+        try:
+            chunk = _json.loads(data)
+        except ValueError:
+            continue
+        if chunk.get("error"):
+            err = chunk["error"]
+            raise RuntimeError(f"OpenRouter stream error: {err.get('message', err) if isinstance(err, dict) else err}")
+        if not chunk.get("choices"):                    # e.g. the final usage chunk
+            continue
+        delta = chunk["choices"][0].get("delta") or {}
+        piece = delta.get("content")
+        if piece:
+            if not text and prefix:
+                on_text(prefix)
+            text.append(piece)
+            on_text(piece)
+        for tc in delta.get("tool_calls") or []:
+            c = calls.setdefault(tc.get("index", 0), {"id": None, "type": "function",
+                                                      "function": {"name": "", "arguments": ""}})
+            if tc.get("id"):
+                c["id"] = tc["id"]
+            fn = tc.get("function") or {}
+            if fn.get("name"):
+                c["function"]["name"] = fn["name"]
+            if fn.get("arguments"):
+                c["function"]["arguments"] += fn["arguments"]
+    return {"content": "".join(text), "tool_calls": [calls[i] for i in sorted(calls)]}
+
+
 def ask_openrouter(api_key: str, store: Store, history: list[dict], user_text: str,
-                   model: str = DEFAULT_MODEL, max_tokens: int = 2000, post=None) -> Answer:
-    """Same tool loop as ask_claude, through OpenRouter's OpenAI-compatible API."""
+                   model: str = DEFAULT_MODEL, max_tokens: int = 2000, post=None,
+                   on_step=None, on_text=None) -> Answer:
+    """Answer one chat turn through OpenRouter's OpenAI-compatible API: the model may look up
+    chart data several times, then writes its answer.
+
+    on_step(tool_name, args) is called before each tool runs, so a UI can show progress.
+    on_text(piece), when given, turns on streaming: each piece of the written answer is passed
+    to it as the model produces it. The returned Answer holds the full text either way."""
     import json as _json
     import requests
     post = post or requests.post
@@ -332,9 +382,15 @@ def ask_openrouter(api_key: str, store: Store, history: list[dict], user_text: s
     def call(extra=None):
         body = {"model": model, "max_tokens": max_tokens, "messages": messages, "tools": _openai_tools()}
         body.update(extra or {})
-        r = post(OPENROUTER_URL, headers=headers, timeout=90, json=body)
+        if on_text:
+            body["stream"] = True
+            r = post(OPENROUTER_URL, headers=headers, timeout=90, json=body, stream=True)
+        else:
+            r = post(OPENROUTER_URL, headers=headers, timeout=90, json=body)
         if r.status_code != 200:
             raise RuntimeError(f"OpenRouter {r.status_code}: {r.text[:300]}")
+        if on_text:
+            return _read_stream(r, on_text, prefix="\n\n" if said else "")
         return r.json()["choices"][0]["message"]
 
     for _ in range(MAX_TOOL_STEPS):
@@ -352,6 +408,8 @@ def ask_openrouter(api_key: str, store: Store, history: list[dict], user_text: s
                 args = _json.loads(c["function"].get("arguments") or "{}")
             except ValueError:
                 args = {}
+            if on_step:
+                on_step(name, args)
             out = run_tool(store, name, args, charts)
             log.append({"tool": name, "input": args, "output": out[:400]})
             messages.append({"role": "tool", "tool_call_id": c["id"], "content": out})
@@ -365,6 +423,12 @@ def ask_openrouter(api_key: str, store: Store, history: list[dict], user_text: s
         text = _text_of(call({"tool_choice": "none"}).get("content")).strip()
         if text:
             said.append(text)
+    if not charts:
+        # The model read chart data but didn't pick a chart to display: show the first one it read.
+        first = next((e["input"] for e in log if e["tool"] == "get_chart_data" and e["input"].get("chart_id") in store.specs), None)
+        if first:
+            charts.append({"chart_id": first["chart_id"], "from_year": first.get("from_year"),
+                           "to_year": first.get("to_year"), "series": None})
     return Answer("\n\n".join(said) or "(No answer returned.)", charts, log)
 
 

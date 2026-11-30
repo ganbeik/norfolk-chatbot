@@ -5,20 +5,24 @@ A Streamlit app that answers questions about the Norfolk County DA public-record
 ## Run it
 
 ```bash
-cd norfolk_chatbot
-pip install -r requirements.txt
+cd norfolk-chatbot
+python3 -m venv .venv                 # once: a private Python environment for this app
+source .venv/bin/activate             # each new terminal (Windows: .venv\Scripts\activate)
+pip install -r requirements.txt       # once, and again whenever requirements.txt changes
 streamlit run app.py
 ```
+
+If `pip install` fails with "externally-managed-environment", you skipped the two `.venv` lines: Homebrew's Python only allows installs inside a virtual environment.
 
 The app opens in your browser at http://localhost:8501.
 
 **API key.** Written answers go through OpenRouter. Put the key in a `.env` file in this folder:
 
 ```bash
-cp .env.example .env      # then open .env and paste the key after OPENROUTER_API_KEY=
+echo 'OPENROUTER_API_KEY=sk-or-...' > .env      # paste your real key
 ```
 
-`.env` is listed in `.gitignore`, so it is never committed. On Streamlit Community Cloud, paste `OPENROUTER_API_KEY = "..."` into the app's **Settings → Secrets** instead. You can also paste a key into the sidebar (kept only for that browser session).
+`.env` is listed in `.gitignore`, so it is never committed. On Streamlit Community Cloud, paste `OPENROUTER_API_KEY = "..."` into the app's **Settings → Secrets** instead. You can also paste a key under **Settings → Model and display** in the sidebar (kept only for that browser session).
 
 **Models.** Development uses low-cost models only: `anthropic/claude-haiku-5.5` (default) and `anthropic/claude-haiku-4.5`. Change `MODELS` in `core.py` to add others.
 
@@ -28,14 +32,15 @@ Without a key the app runs in **offline mode**. It declines questions the data c
 
 | File | What it does |
 |---|---|
-| `app.py` | The Streamlit screen: chat, example questions, chart browser, settings |
+| `app.py` | The Streamlit app. Three pages in the sidebar: **Chat** (home: suggestions, answers with charts, follow-up chips, Sources, feedback), **Charts** (every chart by question) and **About the data**. Model and chart-style settings sit under Settings |
+| `style.css` | The app's look (layout, chat bubbles, chips, sidebar), loaded by `app.py` |
 | `core.py` | Data lookups, Claude's instructions, the tool loop and offline mode. No Streamlit code |
 | `widget.py` + `chart_widget.html` | Default charts: the dashboard's own chart code. Point at a colour to fade the rest and see value, count of total, change since first year and code meaning; click the legend to hide, double-click to isolate; Percent/Count switch; table view |
 | `charts.py` | Alternative Plotly charts (sidebar → Chart style → Plotly) |
 | `data/dashboard_data.json` | Chart numbers written by the analysis notebook |
 | `data/glossary.json` | Plain-language hints for crime and agency codes, built from the data |
 
-For each question, the model gets the rules and a catalog of the 12 charts. It must call `get_chart_data` before giving any number, and `show_chart` to pick the chart displayed under the answer. Open **"How this answer was found"** under an answer to see which lookups it made.
+For each question, the model gets the rules and a catalog of the 12 charts. It must call `get_chart_data` before giving any number, and `show_chart` to pick the chart displayed under the answer. Click **Sources** under an answer to see which data tables it read.
 
 The rules tell it to:
 - use only the numbers it looked up

@@ -40,7 +40,9 @@ def _height(spec: dict, n_cats: int, n_series_shown: int) -> int:
     return head + legend_rows * 28 + chart + 94
 
 
-def chart_html(store: Store, chart_id: str, from_year=None, to_year=None, series=None) -> tuple[str, int]:
+def chart_html(store: Store, chart_id: str, from_year=None, to_year=None, series=None,
+               compact: bool = False) -> tuple[str, int]:
+    """compact=True (chat answers) drops the how-to hint line under the chart."""
     spec = dict(store.spec(chart_id))
     spec["colors"] = colors_for(store, spec)
     spec["codeNotes"] = _code_notes(store, spec)
@@ -55,7 +57,7 @@ def chart_html(store: Store, chart_id: str, from_year=None, to_year=None, series
     else:
         y_from = y_to = None
         n_cats = len(cats)
-    payload = {"spec": spec, "yFrom": y_from, "yTo": y_to, "hidden": hidden}
+    payload = {"spec": spec, "yFrom": y_from, "yTo": y_to, "hidden": hidden, "compact": compact}
     data = json.dumps(payload, ensure_ascii=False).replace("</", "<\\/")
     html = TEMPLATE.replace("/*__DATA__*/null", data) + FIT_SCRIPT
     return html, _height(spec, n_cats, len(names) - len(hidden))
