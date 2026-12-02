@@ -28,6 +28,8 @@ echo 'OPENROUTER_API_KEY=sk-or-...' > .env      # paste your real key
 
 Without a key the app runs in **offline mode**. It declines questions the data can't answer, and otherwise shows the closest chart without a written answer.
 
+**Password.** To show a login screen before the chatbot, set one shared password. Locally, add `APP_PASSWORD=...` to `.env`. On Streamlit Community Cloud, add `APP_PASSWORD = "..."` to **Settings → Secrets**. Visitors enter it once per browser tab. If `APP_PASSWORD` isn't set, the app is open to anyone with the link, so set it on the deployed app. This keeps casual visitors out. It is not real access control: there is one shared password, no accounts and no lockout.
+
 ## How it works
 
 | File | What it does |

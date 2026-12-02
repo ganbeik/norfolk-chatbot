@@ -11,6 +11,7 @@ Pages (sidebar): Chat (home) · Charts (all charts by question) · About the dat
 from __future__ import annotations
 
 import csv
+import hmac
 import html as _html
 import os
 import re
@@ -66,15 +67,66 @@ def load_dotenv(path: Path = HERE / ".env") -> None:
 load_dotenv()
 
 
-def get_api_key() -> str | None:
-    if st.session_state.get("api_key"):
-        return st.session_state.api_key
+def get_secret(name: str) -> str | None:
     try:
-        if "OPENROUTER_API_KEY" in st.secrets:   # Streamlit Cloud: app settings -> Secrets
-            return st.secrets["OPENROUTER_API_KEY"]
+        if name in st.secrets:   # Streamlit Cloud: app settings -> Secrets
+            return st.secrets[name]
     except Exception:  # no secrets file
         pass
-    return os.environ.get("OPENROUTER_API_KEY")
+    return os.environ.get(name)
+
+
+def get_api_key() -> str | None:
+    return st.session_state.get("api_key") or get_secret("OPENROUTER_API_KEY")
+
+
+# ----------------------------------------------------------------------------- password screen
+LOGIN_ONLY_CSS = """
+[data-testid="stSidebar"], [data-testid="stExpandSidebarButton"], [data-testid="stSidebarCollapsedControl"]
+  {display: none !important;}
+[data-testid="stMainBlockContainer"] {min-height: 100dvh; display: flex; flex-direction: column;
+  justify-content: center; padding-top: 2rem; padding-bottom: 2rem;}
+"""
+
+
+def require_password() -> None:
+    """Show the login screen and stop the script until the shared APP_PASSWORD is entered.
+    If APP_PASSWORD isn't set, the app is open (handy for local development)."""
+    expected = get_secret("APP_PASSWORD")
+    if not expected or st.session_state.get("authed"):
+        if st.session_state.pop("just_authed", False):   # soften the switch from login to chat
+            st.html('<style>[data-testid="stMainBlockContainer"] {animation: login-fade 300ms ease-out both;}</style>')
+        return
+
+    first_view = not st.session_state.get("login_seen")
+    st.session_state.login_seen = True
+    fails = st.session_state.get("login_fails", 0)
+    css = LOGIN_ONLY_CSS
+    if first_view:   # entrance plays once; Streamlit reruns on every submit
+        css += (".login-hero {animation: login-rise 350ms cubic-bezier(.2,.8,.2,1) both;}"
+                ".st-key-login {animation: login-rise 350ms cubic-bezier(.2,.8,.2,1) 80ms both;}")
+    elif fails:      # alternate two identical keyframes so each new mistake replays the nudge
+        css += f".st-key-login {{animation: login-nudge-{fails % 2} 250ms ease-out;}}"
+
+    st.html(f'<style>{css}</style>'
+            '<div class="hero login-hero"><div class="mark">⚖</div>'
+            '<h1>Norfolk Prosecution Data</h1>'
+            '<p>Enter the password to open the chatbot.</p></div>')
+    with st.container(key="login"):
+        with st.form("login_form", border=False):
+            entered = st.text_input("Password", type="password", autocomplete="current-password")
+            st.html('<p class="login-help">Ask the project team if you don\'t have the password.</p>')
+            submitted = st.form_submit_button("Continue", type="primary", width="stretch")
+        if submitted:
+            if hmac.compare_digest(entered.encode(), expected.encode()):
+                st.session_state.authed = True
+                st.session_state.just_authed = True
+                st.session_state.pop("login_fails", None)
+                st.rerun()
+            st.session_state.login_fails = fails + 1
+            st.html('<p class="login-error" role="alert">That password isn\'t right. Try again.</p>')
+    st.html(f'<p class="hero-foot">AI prototype · DA records · {DATA_RANGE}</p>')
+    st.stop()
 
 
 # ----------------------------------------------------------------------------- answer helpers
@@ -189,7 +241,7 @@ def draw_chart(store: core.Store, c: dict, key: str, compact: bool = False):
         html, height = chart_html(*args, compact=compact)   # built from our data file only, never model text
         height = max(260, height - 60)                        # starting guess; the frame then resizes to fit
         if hasattr(st, "iframe"):
-            st.iframe(html, height=height)
+            st.iframe(html, height="content")
         else:                                                 # Streamlit before st.iframe existed
             components.html(html, height=height, scrolling=True)
     else:
@@ -405,6 +457,7 @@ pages = [st.Page(chat_page, title="Chat", icon=":material/chat_bubble:", default
          st.Page(charts_page, title="Charts", icon=":material/bar_chart:"),
          st.Page(about_page, title="About the data", icon=":material/info:")]
 pg = st.navigation(pages, position="hidden")
+require_password()
 
 with st.sidebar:
     st.html('<div class="brand"><div class="mark">⚖</div><div>'
