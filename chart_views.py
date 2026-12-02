@@ -127,12 +127,13 @@ function draw(){
       if (mode==="pct" && n!==null && n!==undefined) h += `<br>${fmtN(n)}${d?" of "+fmtN(d):""} ${esc(D.unit)}`;
       else if (mode==="count" && D.isPct && v!==null && v!==undefined) h += `<br>${v.toFixed(1)}% of ${esc(D.unit)}`;
       tip.innerHTML = h; tip.style.display = "block";
-    };
-    el.onmousemove = e => {
-      const box = root.getBoundingClientRect();
-      let x = e.clientX - box.left + 14, y = e.clientY - box.top + 14;
-      if (x + tip.offsetWidth > box.width) x = e.clientX - box.left - tip.offsetWidth - 14;
-      if (y + tip.offsetHeight > box.height) y = e.clientY - box.top - tip.offsetHeight - 14;   // near the bottom: show above
+      // pin the box next to the cell (right of it, or left if there's no room), kept inside the chart
+      const box = root.getBoundingClientRect(), cr = el.getBoundingClientRect();
+      let x = cr.right - box.left + 8, y = cr.top - box.top;
+      if (x + tip.offsetWidth > box.width - 4) x = cr.left - box.left - tip.offsetWidth - 8;
+      if (x < 4) x = 4;
+      if (y + tip.offsetHeight > box.height - 4) y = Math.max(4, box.height - tip.offsetHeight - 4);
+      tip.style.left = x + "px"; tip.style.top = y + "px";
     };
     el.onmouseleave = () => { grid.classList.remove("hov"); grid.querySelectorAll(".cell").forEach(o => o.classList.remove("hi","line")); tip.style.display = "none"; };
   });
