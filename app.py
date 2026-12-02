@@ -6,7 +6,7 @@ this script (never committed: .env is in .gitignore), in .streamlit/secrets.toml
 under Settings in the sidebar. Without a key the app runs in offline mode and shows the
 closest chart for each question.
 
-Pages (sidebar): Chat (home) · Charts (all charts by question) · About the data.
+Pages (sidebar): Chat (home) · Charts (all charts by question) · Court map · About the data.
 """
 from __future__ import annotations
 
@@ -23,6 +23,8 @@ import streamlit.components.v1 as components
 
 import core
 from widget import chart_html
+from court_map import COURT_CHART, court_map_html, map_available
+from chart_views import heatmap_html, kind_for, view_options
 
 HERE = Path(__file__).parent
 DATA_DIR = HERE / "data"
@@ -236,9 +238,18 @@ def pick_followup(key: str):
 
 
 def draw_chart(store: core.Store, c: dict, key: str, compact: bool = False):
+    view = c.get("view")
+    if view == "Heatmap":
+        html, height = heatmap_html(store, c["chart_id"], c.get("from_year"), c.get("to_year"), c.get("series"))
+        if hasattr(st, "iframe"):
+            st.iframe(html, height="content")
+        else:
+            components.html(html, height=height, scrolling=True)
+        return
     args = (store, c["chart_id"], c.get("from_year"), c.get("to_year"), c.get("series"))
+    kind = kind_for(store.spec(c["chart_id"]), view)      # None = the chart's own type
     if st.session_state.get("chart_style", "Dashboard") == "Dashboard":
-        html, height = chart_html(*args, compact=compact)   # built from our data file only, never model text
+        html, height = chart_html(*args, compact=compact, kind=kind)   # built from our data file only
         height = max(260, height - 60)                        # starting guess; the frame then resizes to fit
         if hasattr(st, "iframe"):
             st.iframe(html, height="content")
@@ -256,6 +267,60 @@ def user_bubble(text: str):
                 unsafe_allow_html=True)
 
 
+def draw_court_map(store: core.Store, outcome: str | None = None):
+    """Interactive District Court service-area map, shaded by the court outcome chart."""
+    if not map_available(store):
+        return
+    html, height = court_map_html(store, outcome)      # built from our data files only
+    if hasattr(st, "iframe"):
+        st.iframe(html, height="content")
+    else:
+        components.html(html, height=height, scrolling=True)
+
+
+def chart_controls(sp: dict, prefix: str = "", start: dict | None = None, tight: bool = False) -> dict:
+    """Chart type, year range and series pickers for one chart. Returns draw_chart arguments.
+    prefix keeps widget keys unique per chat answer; start = the range/series the answer used;
+    tight = chat layout (years and series tucked into a small popover)."""
+    start = start or {}
+    args = {"chart_id": sp["id"]}
+    key = f"{prefix}{sp['id']}"
+    opts = view_options(sp)
+    # a scatter always needs both of its measures, so it gets no "Show" picker
+    names = [x["name"] for x in sp["series"]] if sp.get("kind") != "scatter" else []
+    is_year = sp.get("isYear") in (True, "True") and len(sp.get("categories") or []) > 1
+    has_filters = is_year or len(names) > 1
+
+    bar = st.container(horizontal=True, vertical_alignment="center") if tight else st.container()
+    with bar:
+        if len(opts) > 1:
+            args["view"] = st.segmented_control("Chart type", opts, default=opts[0], key=f"view_{key}",
+                                                label_visibility="collapsed") or opts[0]
+        box = (st.popover("Years & series", icon=":material/tune:") if tight else st.container()) \
+            if has_filters else None
+    if box is None:
+        return args
+
+    with box:
+        cols = st.columns([3, 2]) if is_year and len(names) > 1 and not tight else [st.container()]
+        if is_year:
+            years = [int(c) for c in sp["categories"]]
+            lo = int(start.get("from_year") or years[0])
+            hi = int(start.get("to_year") or years[-1])
+            lo, hi = min(max(lo, years[0]), years[-1]), min(max(hi, years[0]), years[-1])
+            with cols[0]:
+                y0, y1 = st.select_slider("Years", options=years, value=(lo, hi), key=f"yr_{key}")
+            args.update(from_year=y0, to_year=y1)
+        if len(names) > 1:
+            first = [n for n in (start.get("series") or []) if n in names] or names
+            with cols[-1]:
+                shown = st.multiselect("Show", names, default=first, key=f"ser_{key}",
+                                       placeholder="Pick what to show")
+            if shown and len(shown) < len(names):
+                args["series"] = shown
+    return args
+
+
 AVATAR = ":material/balance:"
 
 
@@ -263,8 +328,11 @@ def render_extras(msg: dict, n: int, store: core.Store, last: bool):
     """Everything under an answer's text: charts, follow-up chips (latest answer only), feedback, Sources."""
     for j, c in enumerate(msg.get("charts", [])):
         try:
-            draw_chart(store, c, key=f"fig_{n}_{j}", compact=True)
+            picked = chart_controls(store.spec(c["chart_id"]), prefix=f"ans{n}_{j}_", start=c, tight=True)
+            draw_chart(store, picked, key=f"fig_{n}_{j}", compact=True)
             st.html(source_html(source_line(store, c["chart_id"])))
+            if c["chart_id"] == COURT_CHART:          # court outcomes: also show them on the map
+                draw_court_map(store)
         except KeyError:
             st.warning(f"Chart {c['chart_id']} is not in the data file.")
 
@@ -406,8 +474,20 @@ def charts_page():
         st.html(f'<p class="section-title">{_html.escape(s["title"])}</p>')
         st.caption(f"{s.get('status', '')} · {s.get('summary', '')}")
     for sp in [sp for sp in store.data["specs"] if sp["q"] == pick]:
-        draw_chart(store, {"chart_id": sp["id"]}, key=f"explore_{sp['id']}")
+        draw_chart(store, chart_controls(sp), key=f"explore_{sp['id']}")
         st.html(source_html(source_line(store, sp["id"])))
+        if sp["id"] == COURT_CHART:
+            draw_court_map(store)
+
+
+def map_page():
+    st.html('<div class="page-title">Court map</div>'
+            '<p class="page-sub">Which District Court serves each town, and how case outcomes differ between '
+            'them. Pick an outcome above the map; point at or tap an area for its towns and numbers.</p>')
+    if map_available(store):
+        draw_court_map(store)
+    else:
+        st.info("Map data not found: run make_court_map.py to build data/court_map.json.")
 
 
 def about_page():
@@ -423,6 +503,9 @@ def about_page():
     st.html('<p class="section-label">Source</p>')
     st.markdown("File `NFK-Data-final-2017-2025_redacted.csv`. The chatbot and charts use only summary "
                 "tables built from this file; no individual records are shown.")
+    st.markdown("Court service-area boundaries: [eledroos/norfolk-district-court-service-areas]"
+                "(https://github.com/eledroos/norfolk-district-court-service-areas), built from MassGIS town "
+                "boundaries and Trial Court town lists (verified Nov 30, 2026). Simplified for display.")
 
     st.html('<p class="section-label">What each question covers</p>')
     for s in store.data["sections"]:
@@ -449,12 +532,13 @@ def about_page():
 
 def new_chat():
     st.session_state.messages = []
-    for k in [k for k in st.session_state if str(k).startswith(("fb_", "fu_"))]:
+    for k in [k for k in st.session_state if str(k).startswith(("fb_", "fu_", "view_ans", "yr_ans", "ser_ans"))]:
         del st.session_state[k]
 
 
 pages = [st.Page(chat_page, title="Chat", icon=":material/chat_bubble:", default=True),
          st.Page(charts_page, title="Charts", icon=":material/bar_chart:"),
+         st.Page(map_page, title="Court map", icon=":material/map:"),
          st.Page(about_page, title="About the data", icon=":material/info:")]
 pg = st.navigation(pages, position="hidden")
 require_password()
