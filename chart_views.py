@@ -131,8 +131,8 @@ function draw(){
     el.onmousemove = e => {
       const box = root.getBoundingClientRect();
       let x = e.clientX - box.left + 14, y = e.clientY - box.top + 14;
+      if (x + tip.offsetWidth > box.width) x = e.clientX - box.left - tip.offsetWidth - 14;
       if (y + tip.offsetHeight > box.height) y = e.clientY - box.top - tip.offsetHeight - 14;   // near the bottom: show above
-      tip.style.left = x + "px"; tip.style.top = y + "px";
     };
     el.onmouseleave = () => { grid.classList.remove("hov"); grid.querySelectorAll(".cell").forEach(o => o.classList.remove("hi","line")); tip.style.display = "none"; };
   });
